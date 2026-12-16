@@ -4,9 +4,9 @@ name: Build KM Coins V6.1 APK
 on:
   workflow_dispatch:
   push:
-    paths:
-      - '**.zip'
-      - '.github/workflows/android.yml'
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
@@ -16,174 +16,57 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Find and extract project ZIP
+        shell: bash
+        run: |
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*GoogleDrive*Fix*Package*.zip' -print -quit)"
+
+          if [ -z "$ZIP_FILE" ]; then
+            ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
+          fi
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP file not found"
+            exit 1
+          fi
+
+          mkdir -p /tmp/km-project
+          unzip -q "$ZIP_FILE" -d /tmp/km-project
+
+          SETTINGS_FILE="$(find /tmp/km-project -name settings.gradle.kts -print -quit)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle.kts not found in ZIP"
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
+          cp -a "$PROJECT_DIR/app" .
+          cp -a "$PROJECT_DIR/settings.gradle.kts" .
+          cp -a "$PROJECT_DIR/build.gradle.kts" .
+          cp -a "$PROJECT_DIR/gradle.properties" .
+
+          echo "Project extracted successfully"
+
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Build APK
+        uses: gradle/gradle-build-action@v3
         with:
           gradle-version: '8.9'
-
-      - name: Extract Project ZIP
-        shell: bash
-        run: |
-          set -e
-          mapfile -t ZIPS < <(
-            find . -type f -iname '*.zip' \
-              -not -path './.git/*' | sort
-          )
-
-          if [ "${#ZIPS[@]}" -ne 1 ]; then
-            echo "ERROR: Expected exactly one ZIP file."
-            printf '%s\n' "${ZIPS[@]}"
-            exit 1
-          fi
-
-          mkdir -p "$RUNNER_TEMP/km-project"
-          unzip -q "${ZIPS[0]}" -d "$RUNNER_TEMP/km-project"
-          echo "ZIP extraction completed."
-
-      - name: Locate Android Project
-        id: project
-        shell: bash
-        run: |
-          set -e
-
-          SETTINGS=$(find "$RUNNER_TEMP/km-project" \
-            -type f \
-            \( -name settings.gradle.kts -o -name settings.gradle \) \
-            -print -quit)
-
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Gradle settings file not found."
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$SETTINGS")
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-
-          echo "Project located: $PROJECT_DIR"
-          test -d "$PROJECT_DIR/app" || {
-            echo "ERROR: app directory not found."
-            exit 1
-          }
-
-      - name: Configure Java and Kotlin 17
-        working-directory: ${{ steps.project.outputs.dir }}
-        shell: bash
-        run: |
-          set -e
-
-          python3 <<'PY'
-          from pathlib import Path
-          import re
-
-          p = Path("app/build.gradle.kts")
-
-          if not p.exists():
-              raise SystemExit("ERROR: app/build.gradle.kts not found")
-
-          content = p.read_text()
-
-          # Remove previous automatic patches if present
-          content = re.sub(
-              r'\n// KM Coins: unified Java and Kotlin JVM target.*',
-              '',
-              content,
-              flags=re.S
-          )
-          content = re.sub(
-              r'\n// KM Coins V6.1 - Java 17 compatibility.*',
-              '',
-              content,
-              flags=re.S
-          )
-
-          java_block = """
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-          """
-
-          if re.search(r'compileOptions\s*\{', content):
-              content = re.sub(
-                  r'compileOptions\s*\{[^}]*\}',
-                  java_block.strip(),
-                  content,
-                  count=1
-              )
-          else:
-              android_match = re.search(r'android\s*\{', content)
-              if not android_match:
-                  raise SystemExit("ERROR: android block not found")
-              pos = android_match.end()
-              content = content[:pos] + "\n" + java_block + content[pos:]
-
-          kotlin_block = """
-          
-          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          }
-          """
-
-          content += kotlin_block
-          p.write_text(content)
-
-          print("Java and Kotlin configuration updated to JVM 17.")
-          PY
-
-      - name: Verify JVM Configuration
-        working-directory: ${{ steps.project.outputs.dir }}
-        shell: bash
-        run: |
-          grep -n -A4 "compileOptions" app/build.gradle.kts
-          grep -n -A4 "KotlinCompile" app/build.gradle.kts
-
-      - name: Build APK
-        working-directory: ${{ steps.project.outputs.dir }}
-        shell: bash
-        run: |
-          set -e
-
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew --no-daemon assembleDebug
-          else
-            gradle --no-daemon assembleDebug
-          fi
-
-      - name: Verify APK
-        id: apk
-        shell: bash
-        run: |
-          set -e
-
-          APK=$(find "${{ steps.project.outputs.dir }}" \
-            -type f \
-            -path '*/build/outputs/apk/debug/*.apk' \
-            -print -quit)
-
-          if [ -z "$APK" ]; then
-            echo "ERROR: APK was not generated."
-            exit 1
-          fi
-
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
-          ls -lh "$APK"
+          arguments: assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KM-Coins-V6.1-APK
-          path: ${{ steps.apk.outputs.path }}
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
