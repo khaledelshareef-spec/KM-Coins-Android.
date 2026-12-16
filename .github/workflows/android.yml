@@ -1,5 +1,5 @@
 
-name: Build KM Coins V6.1 APK
+name: KM Coins V6.1 PWA Backup
 
 on:
   workflow_dispatch:
@@ -12,103 +12,74 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  backup:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract project ZIP
+      - name: Extract KM Coins ZIP
         shell: bash
         run: |
           set -e
 
-          ZIP_FILE="$(find . -maxdepth 1 -type f \
-            -iname '*GoogleDrive*Fix*Package*.zip' -print -quit)"
+          ZIP_FILE="KM_Coins_V6.1_Google_Drive_GitHub_Package.zip"
 
-          if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE="$(find . -maxdepth 1 -type f \
-              -iname '*.zip' -print | sort | head -n 1)"
-          fi
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP file not found"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found"
             exit 1
           fi
 
-          echo "Using ZIP: $ZIP_FILE"
+          mkdir -p /tmp/km-source
+          unzip -q "$ZIP_FILE" -d /tmp/km-source
 
-          mkdir -p /tmp/km-project
-          unzip -q "$ZIP_FILE" -d /tmp/km-project
+          INDEX_FILE="$(find /tmp/km-source \
+            -type f -name index.html -print -quit)"
 
-          SETTINGS_FILE="$(find /tmp/km-project \
-            \( -name settings.gradle.kts -o -name settings.gradle \) \
-            -print -quit)"
-
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: Gradle settings file not found"
+          if [ -z "$INDEX_FILE" ]; then
+            echo "ERROR: index.html not found"
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          PROJECT_DIR="$(dirname "$INDEX_FILE")"
 
-          echo "Project directory: $PROJECT_DIR"
+          mkdir -p KM-Coins-PWA
 
-          cp -a "$PROJECT_DIR"/. .
+          cp -a "$PROJECT_DIR"/. KM-Coins-PWA/
 
-          if [ ! -d app ]; then
-            echo "ERROR: app directory not found"
-            exit 1
-          fi
+          echo "PWA project extracted successfully"
 
-          if [ ! -f app/build.gradle.kts ] && \
-             [ ! -f app/build.gradle ]; then
-            echo "ERROR: App build file not found"
-            exit 1
-          fi
-
-          echo "Project extracted and checked successfully"
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build APK
+      - name: Validate PWA files
         shell: bash
         run: |
           set -e
 
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
+          test -f KM-Coins-PWA/index.html
 
-      - name: Verify APK
+          echo "HTML entry point verified"
+
+          find KM-Coins-PWA -type f | sort
+
+      - name: Create complete ZIP backup
         shell: bash
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          set -e
 
-          if [ ! -f "$APK" ]; then
-            echo "ERROR: APK was not generated"
-            exit 1
-          fi
+          cd KM-Coins-PWA
 
-          ls -lh "$APK"
+          zip -qr ../KM-Coins-V6.1-PWA-Backup.zip .
 
-      - name: Upload APK
+          cd ..
+
+          ls -lh KM-Coins-V6.1-PWA-Backup.zip
+
+      - name: Upload PWA project and ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: KM-Coins-V6.1-APK-FIX
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: KM-Coins-V6.1-PWA-Complete-Backup
+          path: |
+            KM-Coins-PWA/
+            KM-Coins-V6.1-PWA-Backup.zip
           if-no-files-found: error
           retention-days: 30
