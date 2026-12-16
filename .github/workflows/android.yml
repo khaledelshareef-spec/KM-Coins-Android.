@@ -1,5 +1,5 @@
 
-name: Build KM Coins V6.1 APK
+name: KM Coins V6.1 PWA Backup
 
 on:
   workflow_dispatch:
@@ -12,61 +12,74 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  backup:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract project ZIP
+      - name: Extract KM Coins ZIP
         shell: bash
         run: |
-          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*GoogleDrive*Fix*Package*.zip' -print -quit)"
+          set -e
 
-          if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
-          fi
+          ZIP_FILE="KM_Coins_V6.1_Google_Drive_GitHub_Package.zip"
 
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP file not found"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found"
             exit 1
           fi
 
-          mkdir -p /tmp/km-project
-          unzip -q "$ZIP_FILE" -d /tmp/km-project
+          mkdir -p /tmp/km-source
+          unzip -q "$ZIP_FILE" -d /tmp/km-source
 
-          SETTINGS_FILE="$(find /tmp/km-project -name settings.gradle.kts -print -quit)"
+          INDEX_FILE="$(find /tmp/km-source \
+            -type f -name index.html -print -quit)"
 
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle.kts not found in ZIP"
+          if [ -z "$INDEX_FILE" ]; then
+            echo "ERROR: index.html not found"
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          PROJECT_DIR="$(dirname "$INDEX_FILE")"
 
-          cp -a "$PROJECT_DIR/app" .
-          cp -a "$PROJECT_DIR/settings.gradle.kts" .
-          cp -a "$PROJECT_DIR/build.gradle.kts" .
-          cp -a "$PROJECT_DIR/gradle.properties" .
+          mkdir -p KM-Coins-PWA
 
-          echo "Project extracted successfully"
+          cp -a "$PROJECT_DIR"/. KM-Coins-PWA/
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+          echo "PWA project extracted successfully"
 
-      - name: Build APK
-        uses: gradle/gradle-build-action@v3
-        with:
-          gradle-version: '8.9'
-          arguments: assembleDebug --stacktrace
+      - name: Validate PWA files
+        shell: bash
+        run: |
+          set -e
 
-      - name: Upload APK
+          test -f KM-Coins-PWA/index.html
+
+          echo "HTML entry point verified"
+
+          find KM-Coins-PWA -type f | sort
+
+      - name: Create complete ZIP backup
+        shell: bash
+        run: |
+          set -e
+
+          cd KM-Coins-PWA
+
+          zip -qr ../KM-Coins-V6.1-PWA-Backup.zip .
+
+          cd ..
+
+          ls -lh KM-Coins-V6.1-PWA-Backup.zip
+
+      - name: Upload PWA project and ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: KM-Coins-V6.1-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: KM-Coins-V6.1-PWA-Complete-Backup
+          path: |
+            KM-Coins-PWA/
+            KM-Coins-V6.1-PWA-Backup.zip
           if-no-files-found: error
+          retention-days: 30
