@@ -16,13 +16,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract project
-        run: |
-          ZIP=$(find . -maxdepth 2 -name "KM_Coins_V6_1_GitHub_Package.zip" | head -n 1)
-          test -n "$ZIP" || { echo "Project ZIP not found"; exit 1; }
-          mkdir project
-          unzip -q "$ZIP" -d project
-          find project -name settings.gradle.kts
+      
 
       - name: Set up Java
         uses: actions/setup-java@v4
