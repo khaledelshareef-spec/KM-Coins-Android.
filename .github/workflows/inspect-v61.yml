@@ -1,0 +1,42 @@
+
+name: Inspect KM Coins V6.1 ZIP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract and inspect ZIP
+        run: |
+          ZIP="KM_Coins_V6.1_GoogleDrive_Fix_Package.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ZIP file not found"
+            find . -maxdepth 3 -type f
+            exit 1
+          fi
+
+          mkdir extracted
+          unzip -q "$ZIP" -d extracted
+
+          echo "===== PROJECT FILES ====="
+          find extracted -maxdepth 5 -type f | sort | head -300
+
+          echo "===== GRADLE FILES ====="
+          find extracted -type f \( \
+            -name "build.gradle.kts" -o \
+            -name "settings.gradle.kts" -o \
+            -name "gradle.properties" \
+          \) -print
+
+          echo "===== ANDROID SOURCE ====="
+          find extracted -type f \( \
+            -name "MainActivity.kt" -o \
+            -name "AndroidManifest.xml" \
+          \) -print
