@@ -27,32 +27,30 @@ jobs:
 
           ZIP="KM-Coins-V6.1-PWA-Backup.zip"
 
-          if [ ! -f "$ZIP" ]; then
-            echo "ERROR: Backup ZIP not found"
-            exit 1
-          fi
+          test -f "$ZIP"
 
           mkdir -p /tmp/km-source
           unzip -q "$ZIP" -d /tmp/km-source
 
-          INDEX="$(find /tmp/km-source \
-            -type f -name index.html -print -quit)"
+          PROJECT_DIR="$(find /tmp/km-source \
+            -type f -name index.html -print -quit | xargs -r dirname)"
 
-          if [ -z "$INDEX" ]; then
+          if [ -z "$PROJECT_DIR" ]; then
             echo "ERROR: index.html not found"
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$INDEX")"
-
-          rm -rf KM-Coins-PWA
           mkdir -p KM-Coins-PWA
 
           cp -a "$PROJECT_DIR"/. KM-Coins-PWA/
 
-          test -f KM-Coins-PWA/index.html
+          if [ ! -s KM-Coins-PWA/index.html ]; then
+            echo "ERROR: index.html missing or empty"
+            exit 1
+          fi
 
-          echo "PWA files extracted successfully"
+          echo "PWA project imported successfully"
+          find KM-Coins-PWA -maxdepth 3 -type f
 
       - name: Commit PWA files
         shell: bash
@@ -60,14 +58,13 @@ jobs:
           set -e
 
           git config user.name "github-actions[bot]"
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add -A KM-Coins-PWA
 
-          if git diff --cached --quiet; then
-            echo "No changes to commit"
-          else
-            git commit -m "Import KM Coins V6.1 PWA project"
+          if ! git diff --cached --quiet; then
+            git commit -m "Fix KM Coins PWA import"
             git push origin HEAD:main
+          else
+            echo "No changes to commit"
           fi
