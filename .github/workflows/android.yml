@@ -1,5 +1,5 @@
 
-name: Build KM Coins V6 APK
+name: Build KM Coins V6.1 APK
 
 on:
   workflow_dispatch:
@@ -13,15 +13,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract ZIP
+      - name: Extract project
         run: |
-          ZIP=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
-          test -n "$ZIP" || exit 1
+          ZIP=$(find . -maxdepth 2 -name "KM_Coins_V6_1_GitHub_Package.zip" | head -n 1)
+          test -n "$ZIP" || { echo "Project ZIP not found"; exit 1; }
           mkdir project
           unzip -q "$ZIP" -d project
+          find project -name settings.gradle.kts
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -29,21 +30,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Gradle project
-        run: |
-          GRADLEW=$(find project -type f -name gradlew | head -n 1)
-          test -n "$GRADLEW" || { echo "gradlew not found in ZIP"; exit 1; }
-          echo "PROJECT_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
-          chmod +x "$GRADLEW"
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Build APK
         run: |
-          cd "$PROJECT_DIR"
-          ./gradlew assembleDebug
+          SETTINGS=$(find project -name settings.gradle.kts -type f | head -n 1)
+          test -n "$SETTINGS" || { echo "settings.gradle.kts not found"; exit 1; }
+          cd "$(dirname "$SETTINGS")"
+          gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: KM-Coins-V6-APK
+          name: KM-Coins-V6.1-APK
           path: project/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
