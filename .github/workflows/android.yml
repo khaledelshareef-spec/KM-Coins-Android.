@@ -1,3 +1,4 @@
+
 name: Build KM Coins V6.1 APK
 
 on:
@@ -29,110 +30,90 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract KM Coins ZIP
-        shell: bash
+      - name: Extract ZIP
         run: |
           set -e
-
-          mapfile -t ZIPS < <(
-            find . -type f -iname '*.zip' \
-              -not -path './.git/*' | sort
-          )
-
+          mapfile -t ZIPS < <(find . -type f -iname '*.zip' -not -path './.git/*')
           if [ "${#ZIPS[@]}" -ne 1 ]; then
-            echo "Expected exactly one ZIP file."
-            printf '%s\n' "${ZIPS[@]}"
+            echo "Expected exactly one ZIP file"
             exit 1
           fi
-
           mkdir -p "$RUNNER_TEMP/km-project"
           unzip -q "${ZIPS[0]}" -d "$RUNNER_TEMP/km-project"
 
-          echo "ZIP extracted successfully."
-
-      - name: Locate Android project
+      - name: Locate project
         id: project
-        shell: bash
         run: |
           set -e
-
           SETTINGS=$(find "$RUNNER_TEMP/km-project" \
-            -type f -name settings.gradle.kts \
+            -type f \( -name settings.gradle.kts -o -name settings.gradle \) \
             -print -quit)
-
-          if [ -z "$SETTINGS" ]; then
-            SETTINGS=$(find "$RUNNER_TEMP/km-project" \
-              -type f -name settings.gradle \
-              -print -quit)
-          fi
-
-          test -n "$SETTINGS" || {
-            echo "Project settings file not found."
-            exit 1
-          }
-
+          test -n "$SETTINGS" || { echo "Settings file not found"; exit 1; }
           PROJECT_DIR=$(dirname "$SETTINGS")
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Project found: $PROJECT_DIR"
+          echo "Project: $PROJECT_DIR"
 
-      - name: Configure Java and Kotlin JVM 17
-        shell: bash
-        run: |
-          cat > "$RUNNER_TEMP/km-jvm17.init.gradle" <<'EOF'
-          allprojects {
-              tasks.configureEach { task ->
-                  if (task.name.startsWith('compile') &&
-                      task.name.endsWith('JavaWithJavac')) {
-                      task.sourceCompatibility = '17'
-                      task.targetCompatibility = '17'
-                  }
-
-                  if (task.name.startsWith('compile') &&
-                      task.name.endsWith('Kotlin')) {
-                      task.kotlinOptions.jvmTarget = '17'
-                  }
-              }
-          }
-          EOF
-
-      - name: Build APK
+      - name: Fix Java and Kotlin targets
         working-directory: ${{ steps.project.outputs.dir }}
         shell: bash
         run: |
           set -e
+          python3 <<'PY'
+          from pathlib import Path
 
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew \
-              --init-script "$RUNNER_TEMP/km-jvm17.init.gradle" \
-              --no-daemon assembleDebug
-          else
-            gradle \
-              --init-script "$RUNNER_TEMP/km-jvm17.init.gradle" \
-              --no-daemon assembleDebug
-          fi
+          app = Path("app")
+          kts = app / "build.gradle.kts"
+          groovy = app / "build.gradle"
 
-      - name: Find APK
-        id: apk
-        shell: bash
-        run: |
-          set -e
-
-          APK=$(find "${{ steps.project.outputs.dir }}" \
-            -type f -path '*/build/outputs/apk/debug/*.apk' \
-            -print -quit)
-
-          test -n "$APK" || {
-            echo "APK file not found."
-            exit 1
+          if kts.exists():
+              p = kts
+              patch = """
+          
+          // KM Coins: unified Java and Kotlin JVM target
+          tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
+              sourceCompatibility = "17"
+              targetCompatibility = "17"
           }
 
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+              kotlinOptions.jvmTarget = "17"
+          }
+          """
+          elif groovy.exists():
+              p = groovy
+              patch = """
+          
+          // KM Coins: unified Java and Kotlin JVM target
+          tasks.withType(JavaCompile).configureEach {
+              sourceCompatibility = '17'
+              targetCompatibility = '17'
+          }
+
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions.jvmTarget = '17'
+          }
+          """
+          else:
+              raise SystemExit("app/build.gradle(.kts) not found")
+
+          p.write_text(p.read_text() + patch)
+          print("Java and Kotlin targets set to 17")
+          PY
+
+      - name: Build APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          set -e
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew --no-daemon assembleDebug
+          else
+            gradle --no-daemon assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KM-Coins-V6.1-APK
-          path: ${{ steps.apk.outputs.path }}
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
