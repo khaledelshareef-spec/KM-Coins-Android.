@@ -1,85 +1,73 @@
 
-name: KM Coins V6.1 PWA Backup
+name: Import KM Coins V6.1 PWA
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-      - master
+    paths:
+      - 'KM-Coins-V6.1-PWA-Backup.zip'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  backup:
+  import:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract KM Coins ZIP
+      - name: Extract PWA project
         shell: bash
         run: |
           set -e
 
-          ZIP_FILE="KM_Coins_V6.1_Google_Drive_GitHub_Package.zip"
+          ZIP="KM-Coins-V6.1-PWA-Backup.zip"
 
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found"
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: Backup ZIP not found"
             exit 1
           fi
 
           mkdir -p /tmp/km-source
-          unzip -q "$ZIP_FILE" -d /tmp/km-source
+          unzip -q "$ZIP" -d /tmp/km-source
 
-          INDEX_FILE="$(find /tmp/km-source \
+          INDEX="$(find /tmp/km-source \
             -type f -name index.html -print -quit)"
 
-          if [ -z "$INDEX_FILE" ]; then
+          if [ -z "$INDEX" ]; then
             echo "ERROR: index.html not found"
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$INDEX_FILE")"
+          PROJECT_DIR="$(dirname "$INDEX")"
 
+          rm -rf KM-Coins-PWA
           mkdir -p KM-Coins-PWA
 
           cp -a "$PROJECT_DIR"/. KM-Coins-PWA/
 
-          echo "PWA project extracted successfully"
-
-      - name: Validate PWA files
-        shell: bash
-        run: |
-          set -e
-
           test -f KM-Coins-PWA/index.html
 
-          echo "HTML entry point verified"
+          echo "PWA files extracted successfully"
 
-          find KM-Coins-PWA -type f | sort
-
-      - name: Create complete ZIP backup
+      - name: Commit PWA files
         shell: bash
         run: |
           set -e
 
-          cd KM-Coins-PWA
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
-          zip -qr ../KM-Coins-V6.1-PWA-Backup.zip .
+          git add -A KM-Coins-PWA
 
-          cd ..
-
-          ls -lh KM-Coins-V6.1-PWA-Backup.zip
-
-      - name: Upload PWA project and ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: KM-Coins-V6.1-PWA-Complete-Backup
-          path: |
-            KM-Coins-PWA/
-            KM-Coins-V6.1-PWA-Backup.zip
-          if-no-files-found: error
-          retention-days: 30
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Import KM Coins V6.1 PWA project"
+            git push origin HEAD:main
+          fi
