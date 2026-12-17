@@ -19,38 +19,78 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
 
-      - name: Extract PWA project
+      - name: Locate and inspect ZIP
         shell: bash
         run: |
           set -e
 
-          ZIP="KM-Coins-V6.1-PWA-Backup.zip"
+          ZIP="$(find . -maxdepth 2 -type f \
+            -iname 'KM-Coins-V6.1-PWA-Backup.zip' -print -quit)"
 
-          test -f "$ZIP"
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: Backup ZIP not found"
+            find . -maxdepth 2 -type f
+            exit 1
+          fi
+
+          echo "ZIP found: $ZIP"
+          echo "ZIP contents:"
+          unzip -l "$ZIP"
+
+      - name: Extract and verify project
+        shell: bash
+        run: |
+          set -e
 
           mkdir -p /tmp/km-source
           unzip -q "$ZIP" -d /tmp/km-source
 
-          PROJECT_DIR="$(find /tmp/km-source \
-            -type f -name index.html -print -quit | xargs -r dirname)"
+          echo "Searching for project files..."
 
-          if [ -z "$PROJECT_DIR" ]; then
+          INDEX="$(find /tmp/km-source -type f \
+            -name index.html -print -quit)"
+
+          if [ -z "$INDEX" ]; then
             echo "ERROR: index.html not found"
             exit 1
           fi
 
+          PROJECT_DIR="$(dirname "$INDEX")"
+
+          while [ "$(basename "$PROJECT_DIR")" != "KM-Coins-PWA" ] && \
+                [ "$PROJECT_DIR" != "/tmp/km-source" ]; do
+            PROJECT_DIR="$(dirname "$PROJECT_DIR")"
+          done
+
+          if [ "$(basename "$PROJECT_DIR")" != "KM-Coins-PWA" ]; then
+            PROJECT_DIR="$(dirname "$INDEX")"
+          fi
+
+          echo "Selected project: $PROJECT_DIR"
+
+          rm -rf KM-Coins-PWA
           mkdir -p KM-Coins-PWA
 
           cp -a "$PROJECT_DIR"/. KM-Coins-PWA/
 
           if [ ! -s KM-Coins-PWA/index.html ]; then
-            echo "ERROR: index.html missing or empty"
+            echo "ERROR: Project index.html missing"
             exit 1
           fi
 
-          echo "PWA project imported successfully"
-          find KM-Coins-PWA -maxdepth 3 -type f
+          FILE_COUNT="$(find KM-Coins-PWA -type f | wc -l)"
+
+          echo "Total project files: $FILE_COUNT"
+          find KM-Coins-PWA -type f
+
+          if [ "$FILE_COUNT" -lt 2 ]; then
+            echo "ERROR: Project appears incomplete"
+            exit 1
+          fi
 
       - name: Commit PWA files
         shell: bash
@@ -58,13 +98,18 @@ jobs:
           set -e
 
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add -A KM-Coins-PWA
 
           if ! git diff --cached --quiet; then
-            git commit -m "Fix KM Coins PWA import"
+            git commit -m "Import KM Coins V6.1 PWA"
             git push origin HEAD:main
           else
-            echo "No changes to commit"
+            echo "No new changes to commit"
+            git ls-tree -r --name-only HEAD KM-Coins-PWA
           fi
+
+          echo "Import workflow completed"
+
