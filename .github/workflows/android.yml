@@ -28,14 +28,16 @@ jobs:
         run: |
           set -e
 
-          ZIP="$(find . -maxdepth 2 -type f \
-            -iname 'KM-Coins-V6.1-PWA-Backup.zip' -print -quit)"
+          ZIP="$(find . -maxdepth 3 -type f \
+            -iname 'KM-Coins-V6.1-PWA-Backup.zip' \
+            -print -quit)"
 
           if [ -z "$ZIP" ]; then
             echo "ERROR: Backup ZIP not found"
-            find . -maxdepth 2 -type f
             exit 1
           fi
+
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
           echo "ZIP found: $ZIP"
           echo "ZIP contents:"
@@ -49,10 +51,10 @@ jobs:
           mkdir -p /tmp/km-source
           unzip -q "$ZIP" -d /tmp/km-source
 
-          echo "Searching for project files..."
+          echo "Searching for KM Coins PWA..."
 
-          INDEX="$(find /tmp/km-source -type f \
-            -name index.html -print -quit)"
+          INDEX="$(find /tmp/km-source \
+            -type f -iname index.html -print -quit)"
 
           if [ -z "$INDEX" ]; then
             echo "ERROR: index.html not found"
@@ -61,8 +63,8 @@ jobs:
 
           PROJECT_DIR="$(dirname "$INDEX")"
 
-          while [ "$(basename "$PROJECT_DIR")" != "KM-Coins-PWA" ] && \
-                [ "$PROJECT_DIR" != "/tmp/km-source" ]; do
+          while [ "$PROJECT_DIR" != "/tmp/km-source" ] && \
+                [ "$(basename "$PROJECT_DIR")" != "KM-Coins-PWA" ]; do
             PROJECT_DIR="$(dirname "$PROJECT_DIR")"
           done
 
@@ -70,26 +72,51 @@ jobs:
             PROJECT_DIR="$(dirname "$INDEX")"
           fi
 
-          echo "Selected project: $PROJECT_DIR"
+          echo "Project directory: $PROJECT_DIR"
+
+          if [ ! -s "$PROJECT_DIR/index.html" ]; then
+            echo "ERROR: index.html is missing or empty"
+            exit 1
+          fi
 
           rm -rf KM-Coins-PWA
           mkdir -p KM-Coins-PWA
 
           cp -a "$PROJECT_DIR"/. KM-Coins-PWA/
 
-          if [ ! -s KM-Coins-PWA/index.html ]; then
-            echo "ERROR: Project index.html missing"
+          FILE_COUNT="$(find KM-Coins-PWA -type f | wc -l)"
+
+          echo "Total files: $FILE_COUNT"
+
+          if [ "$FILE_COUNT" -lt 2 ]; then
+            echo "ERROR: Project files incomplete"
             exit 1
           fi
 
-          FILE_COUNT="$(find KM-Coins-PWA -type f | wc -l)"
+          echo "Project files:"
+          find KM-Coins-PWA -type f | sort
 
-          echo "Total project files: $FILE_COUNT"
-          find KM-Coins-PWA -type f
+      - name: Verify PWA structure
+        shell: bash
+        run: |
+          set -e
 
-          if [ "$FILE_COUNT" -lt 2 ]; then
-            echo "ERROR: Project appears incomplete"
-            exit 1
+          test -s KM-Coins-PWA/index.html
+
+          echo "HTML entry point verified"
+
+          if [ -f KM-Coins-PWA/manifest.json ]; then
+            echo "PWA manifest found"
+          else
+            echo "WARNING: manifest.json not found"
+          fi
+
+          if [ -f KM-Coins-PWA/service-worker.js ]; then
+            echo "Service worker found"
+          elif [ -f KM-Coins-PWA/sw.js ]; then
+            echo "Service worker found"
+          else
+            echo "WARNING: service worker not found"
           fi
 
       - name: Commit PWA files
@@ -104,12 +131,31 @@ jobs:
           git add -A KM-Coins-PWA
 
           if ! git diff --cached --quiet; then
-            git commit -m "Import KM Coins V6.1 PWA"
+            git commit -m "Import KM Coins V6.1 PWA project"
             git push origin HEAD:main
+            echo "PWA project committed successfully"
           else
-            echo "No new changes to commit"
+            echo "No changes to commit"
             git ls-tree -r --name-only HEAD KM-Coins-PWA
           fi
 
-          echo "Import workflow completed"
+      - name: Create PWA backup
+        shell: bash
+        run: |
+          set -e
 
+          zip -qr KM-Coins-V6.1-PWA-Complete.zip KM-Coins-PWA
+
+          test -s KM-Coins-V6.1-PWA-Complete.zip
+
+          ls -lh KM-Coins-V6.1-PWA-Complete.zip
+
+      - name: Upload complete project
+        uses: actions/upload-artifact@v4
+        with:
+          name: KM-Coins-V6.1-PWA-Final
+          path: |
+            KM-Coins-PWA/
+            KM-Coins-V6.1-PWA-Complete.zip
+          if-no-files-found: error
+          retention-days: 90
